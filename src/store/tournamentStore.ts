@@ -1,3 +1,4 @@
+import { v2StructureBlocked } from '../domain/v2Membership'
 import { create } from 'zustand'
 import { subscribeWithSelector } from 'zustand/middleware'
 import {
@@ -7,6 +8,7 @@ import {
   createSlot,
   createTournament,
 } from '../domain/factories'
+import { pickUnusedCategoryColor } from '../domain/categoryPalette'
 import { distributePairs } from '../domain/groups'
 import { reconcilePairings, regenerateSchedule } from '../domain/reconcile'
 import {
@@ -19,21 +21,28 @@ import {
 } from '../domain/schedule'
 import type { FixtureOptions, ManualReorderOutcome } from '../domain/schedule'
 import { buildMockTournament } from '../mock/fmpTournament'
-import type { Category, ID, MatchResult, PairUnavailableWindow, Tournament, TournamentCalendar } from '../domain/types'
+import type { Category, ID, PairUnavailableWindow, Tournament, TournamentCalendar } from '../domain/types'
 import { repo } from '../persistence/repo'
 import type { TournamentMeta } from '../domain/types'
 
-export type LoadStatus = 'idle' | 'loading' | 'loaded' | 'not-found'
+export type LoadStatus = 'idle' | 'loading' | 'loaded' | 'not-found' | 'error'
 
 export interface TournamentState {
+  revision: number
+  editsEnabled: boolean
+  savePending: boolean
+  saveError: string
+  loadError: string
   current: Tournament | null
   status: LoadStatus
   list: TournamentMeta[]
+  listError: string
 
   // carga / navegación
+  invalidatePreparation: () => void
   loadList: () => Promise<void>
-  loadTournament: (id: ID) => Promise<void>
-  newTournament: (name: string, date: string) => Promise<void>
+  loadTournament: (id: ID, force?: boolean) => Promise<void>
+  newTournament: (name: string) => Promise<void>
   newMockTournament: () => Promise<void> // "Torneo FMP" con datos de mock_players.json
 
   // calendario GLOBAL (cross-categoría, una sola cancha)
@@ -58,7 +67,6 @@ export interface TournamentState {
   movePairToGroup: (categoryId: ID, pairId: ID, toGroupId: ID) => void
   regeneratePairings: (categoryId: ID) => void
   regenerateSchedule: (categoryId: ID) => void
-  setMatchResult: (categoryId: ID, matchId: ID, result: MatchResult | undefined) => void
   setMatchSchedule: (categoryId: ID, matchId: ID, scheduledAt: string) => void
 }
 
@@ -73,11 +81,13 @@ export const useTournamentStore = create<TournamentState>()(
      * Toda mutación del documento pasa por acá → un único lugar que garantiza
      * inmutabilidad y timestamp consistente. No persiste (eso es el autosave).
      */
+    let loadRevision = 0
     function mutate(fn: (t: Tournament) => Tournament): void {
       const current = get().current
-      if (!current) return
+      if (!current || !get().editsEnabled) return
       const next = fn(current)
-      set({ current: { ...next, updatedAt: nowISO() } })
+      if (next === current) return
+      set({ current: { ...next, updatedAt: nowISO() }, revision: get().revision + 1 })
     }
 
     // Aplica una transformación a una categoría puntual, dejando el resto igual.
@@ -88,20 +98,21 @@ export const useTournamentStore = create<TournamentState>()(
       }))
     }
 
-    function hasPlayedMatch(tournament: Tournament): boolean {
-      return tournament.categories.some((category) => category.matches.some((match) => match.result != null))
+    // Structure (categories, groups, pairs, crosses) is locked once any match is scheduled.
+    function isStructureLocked(tournament: Tournament): boolean {
+      return !!v2StructureBlocked(tournament)
     }
 
-    function mutateCategoryUnlessPlayed(categoryId: ID, fn: (c: Category) => Category): void {
-      mutate((t) => hasPlayedMatch(t) ? t : {
+    function mutateCategoryUnlessLocked(categoryId: ID, fn: (c: Category) => Category): void {
+      mutate((t) => isStructureLocked(t) ? t : {
         ...t,
         categories: t.categories.map((c) => (c.id === categoryId ? fn(c) : c)),
       })
     }
 
-    function mutateCategoryStructureUnlessPlayed(categoryId: ID, fn: (c: Category) => Category): void {
+    function mutateCategoryStructureUnlessLocked(categoryId: ID, fn: (c: Category) => Category): void {
       mutate((t) => {
-        if (hasPlayedMatch(t)) return t
+        if (isStructureLocked(t)) return t
         const category = t.categories.find((item) => item.id === categoryId)
         if (!category) return t
         const obsoleteMatchIds = new Set(category.matches.map((match) => match.id))
@@ -114,48 +125,45 @@ export const useTournamentStore = create<TournamentState>()(
     }
 
     return {
+      revision: 0, editsEnabled: true, savePending: false, saveError: '', loadError: '',
       current: null,
       status: 'idle',
-      list: [],
+      list: [], listError: '',
+
+      invalidatePreparation() { loadRevision++; set({ current: null, status: 'idle' }) },
 
       async loadList() {
-        set({ list: await repo.list() })
+        try { set({ list: await repo.list(), listError: '' }) }
+        catch { set({ listError: 'No se pudo leer la lista de torneos. Reintentá; no se eliminaron datos.' }) }
       },
 
-      async loadTournament(id) {
-        // Idempotent: already loaded (e.g. just created, or navigating groups↔fixture)
-        if (get().current?.id === id) {
-          set({ status: 'loaded' })
-          return
-        }
-        set({ status: 'loading', current: null })
-        const loaded = await repo.load(id)
-        set(loaded
-          ? { current: loaded, status: 'loaded' }
-          : { current: null, status: 'not-found' })
+      async loadTournament(id, force = false) {
+        if (!force && get().current?.id === id) { set({ status: 'loaded' }); return }
+        const token = ++loadRevision
+        set({ status: 'loading', current: null, loadError: '' })
+        try {
+          const loaded = await repo.load(id)
+          if (token !== loadRevision) return
+          set(loaded ? { current: loaded, status: 'loaded' } : { current: null, status: 'not-found' })
+        } catch { if (token === loadRevision) set({ current: null, status: 'error', loadError: 'No se pudo leer el torneo. Reintentá sin cambiar los datos guardados.' }) }
       },
 
-      async newTournament(name, date) {
-        const tournament = createTournament(name, date)
+      async newTournament(name) {
+        const tournament = createTournament(name)
         await repo.save(tournament)
         set({ current: tournament, status: 'loaded' })
         await get().loadList()
       },
 
       async newMockTournament() {
-        const tournament = buildMockTournament(nowISO().slice(0, 10))
+        const tournament = buildMockTournament()
         await repo.save(tournament)
         set({ current: tournament, status: 'loaded' })
         await get().loadList()
       },
 
       generateFixture(options) {
-        mutate((t) => {
-          const hasPlayedMatch = t.categories.some((category) => category.matches.some((match) => match.result != null))
-          const currentDuration = t.fixtureSettings?.matchDurationMinutes
-          if (hasPlayedMatch && currentDuration != null && currentDuration !== options.matchDurationMinutes) return t
-          return buildFixture(t, options)
-        })
+        mutate((t) => buildFixture(t, options))
       },
 
       setFixtureCalendar(calendar) {
@@ -181,9 +189,7 @@ export const useTournamentStore = create<TournamentState>()(
       assignMatchToSlot(slotId, matchId) {
         mutate((t) => {
           const target = t.slots.find((slot) => slot.id === slotId)
-          const moving = matchId ? t.categories.flatMap((category) => category.matches).find((match) => match.id === matchId) : undefined
-          const targetMatch = target?.matchId ? t.categories.flatMap((category) => category.matches).find((match) => match.id === target.matchId) : undefined
-          if (!target || targetMatch?.result != null || moving?.result != null) return t
+          if (!target) return t
           return {
             ...t,
             slots: t.slots.map((s) => {
@@ -205,8 +211,6 @@ export const useTournamentStore = create<TournamentState>()(
           if (index < 0 || swapWith < 0 || swapWith >= ordered.length) return t
           const a = ordered[index]
           const b = ordered[swapWith]
-          const matchById = new Map(t.categories.flatMap((category) => category.matches).map((match) => [match.id, match]))
-          if (matchById.get(a.matchId ?? '')?.result != null || matchById.get(b.matchId ?? '')?.result != null) return t
           const slots = t.slots.map((s) => {
             if (s.id === a.id) return { ...s, matchId: b.matchId }
             if (s.id === b.id) return { ...s, matchId: a.matchId }
@@ -236,16 +240,24 @@ export const useTournamentStore = create<TournamentState>()(
 
       moveMatchToSlot(matchId, slotId) {
         const current = get().current
-        if (!current) return undefined
+        if (!current || !get().editsEnabled) return undefined
         const outcome = reorderMatchInSlots(current, matchId, slotId)
         if (outcome.status === 'moved') {
-          set({ current: { ...outcome.tournament, updatedAt: nowISO() } })
+          set({ current: { ...outcome.tournament, updatedAt: nowISO() }, revision: get().revision + 1 })
         }
         return outcome
       },
 
       addCategory(name, numGroups) {
-        mutate((t) => hasPlayedMatch(t) ? t : { ...t, categories: [...t.categories, createCategory(name, numGroups)] })
+        mutate((t) => {
+          if (isStructureLocked(t)) return t
+          const existingColors = t.categories.map((c) => c.color)
+          const color = pickUnusedCategoryColor(existingColors)
+          return {
+            ...t,
+            categories: [...t.categories, createCategory(name, numGroups, color)],
+          }
+        })
       },
 
       // Cambia la cantidad de grupos (mínimo 1) y RE-REPARTE las parejas al azar
@@ -253,7 +265,7 @@ export const useTournamentStore = create<TournamentState>()(
       // Cambiar los grupos invalida los cruces → se limpian (regenerás después).
       setCategoryGroupCount(categoryId, count) {
         const target = Math.max(1, Math.floor(count))
-        mutateCategoryStructureUnlessPlayed(categoryId, (c) => {
+        mutateCategoryStructureUnlessLocked(categoryId, (c) => {
           let groups = c.groups
           if (target > groups.length) {
             const extra = Array.from({ length: target - groups.length }, (_, i) =>
@@ -275,20 +287,20 @@ export const useTournamentStore = create<TournamentState>()(
       // Re-reparte las parejas al azar entre los grupos actuales. Limpia los
       // cruces (cambió la composición de los grupos → hay que regenerar).
       shuffleGroups(categoryId) {
-        mutateCategoryStructureUnlessPlayed(categoryId, (c) => distributePairs({ ...c, matches: [] }))
+        mutateCategoryStructureUnlessLocked(categoryId, (c) => distributePairs({ ...c, matches: [] }))
       },
 
       addPair(categoryId, player1, player2) {
-        mutateCategoryUnlessPlayed(categoryId, (c) => ({
+        mutateCategoryUnlessLocked(categoryId, (c) => ({
           ...c,
           pairs: [...c.pairs, createPair(player1, player2)],
         }))
       },
 
       // Corrige los nombres de una pareja sin alterar su identidad ni las
-      // referencias existentes en grupos, cruces, calendario o playoffs.
+      // referencias existentes en grupos, cruces o calendario.
       updatePair(categoryId, pairId, player1, player2) {
-        mutateCategory(categoryId, (c) => ({
+        mutateCategoryUnlessLocked(categoryId, (c) => ({
           ...c,
           pairs: c.pairs.map((pair) =>
             pair.id === pairId ? { ...pair, player1, player2 } : pair,
@@ -298,7 +310,7 @@ export const useTournamentStore = create<TournamentState>()(
 
       // Agrega la pareja al grupo (si no estaba). No la saca de ningún otro lado.
       assignPairToGroup(categoryId, pairId, groupId) {
-        mutateCategoryStructureUnlessPlayed(categoryId, (c) => ({
+        mutateCategoryStructureUnlessLocked(categoryId, (c) => ({
           ...c,
           groups: c.groups.map((g) =>
             g.id === groupId && !g.pairIds.includes(pairId)
@@ -310,7 +322,7 @@ export const useTournamentStore = create<TournamentState>()(
 
       // La saca de cualquier grupo donde esté y la agrega al destino.
       movePairToGroup(categoryId, pairId, toGroupId) {
-        mutateCategoryStructureUnlessPlayed(categoryId, (c) => ({
+        mutateCategoryStructureUnlessLocked(categoryId, (c) => ({
           ...c,
           groups: c.groups.map((g) => {
             const without = g.pairIds.filter((id) => id !== pairId)
@@ -321,18 +333,11 @@ export const useTournamentStore = create<TournamentState>()(
       },
 
       regeneratePairings(categoryId) {
-        mutateCategoryUnlessPlayed(categoryId, reconcilePairings)
+        mutateCategoryUnlessLocked(categoryId, reconcilePairings)
       },
 
       regenerateSchedule(categoryId) {
-        mutateCategoryUnlessPlayed(categoryId, regenerateSchedule)
-      },
-
-      setMatchResult(categoryId, matchId, result) {
-        mutateCategory(categoryId, (c) => ({
-          ...c,
-          matches: c.matches.map((m) => (m.id === matchId ? { ...m, result } : m)),
-        }))
+        mutateCategoryUnlessLocked(categoryId, regenerateSchedule)
       },
 
       setMatchSchedule(categoryId, matchId, scheduledAt) {

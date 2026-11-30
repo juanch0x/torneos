@@ -17,9 +17,32 @@ function toMeta(t: Tournament): TournamentMeta {
   return {
     id: t.id,
     name: t.name,
-    date: t.date,
+    ...(t.calendar ? { periodStart: t.calendar.startDate, periodEnd: t.calendar.endDate } : {}),
     categoryCount: t.categories.length,
     updatedAt: t.updatedAt,
+  }
+}
+
+/**
+ * Documents saved before results/standings/playoffs were removed from the
+ * product may still carry `match.result` and `category.playoffs`. They are
+ * dropped on read so the rest of the app never sees them; the stored document
+ * is only rewritten by the next regular save. Everything else is untouched.
+ */
+export function stripRemovedFields(tournament: Tournament): Tournament {
+  const categories = tournament.categories as Array<Tournament['categories'][number] & { playoffs?: unknown }>
+  const hasLegacy = categories.some((category) =>
+    'playoffs' in category || category.matches.some((match) => 'result' in match))
+  if (!hasLegacy) return tournament
+  return {
+    ...tournament,
+    categories: categories.map(({ playoffs: _playoffs, ...category }) => ({
+      ...category,
+      matches: category.matches.map((match) => {
+        const { result: _result, ...rest } = match as typeof match & { result?: unknown }
+        return rest
+      }),
+    })),
   }
 }
 
@@ -30,7 +53,7 @@ function toMeta(t: Tournament): TournamentMeta {
 export class LocalRepository implements TournamentRepository {
   async load(id: ID): Promise<Tournament | null> {
     const doc = await get<Tournament>(docKey(id))
-    return doc ?? null
+    return doc ? stripRemovedFields(doc) : null
   }
 
   async save(tournament: Tournament): Promise<void> {
@@ -39,7 +62,31 @@ export class LocalRepository implements TournamentRepository {
   }
 
   async list(): Promise<TournamentMeta[]> {
-    return (await get<TournamentMeta[]>(INDEX_KEY)) ?? []
+    const index = (await get<TournamentMeta[]>(INDEX_KEY)) ?? []
+    return Promise.all(
+      index.map(async (meta) => {
+        const fallback: TournamentMeta = {
+          id: meta.id,
+          name: meta.name,
+          categoryCount: meta.categoryCount,
+          updatedAt: meta.updatedAt,
+          periodStart: meta.periodStart,
+          periodEnd: meta.periodEnd,
+        }
+        // Only legacy index entries (which stored `date` instead of periodStart/periodEnd)
+        // need to load the full document to derive the calendar period.
+        const isLegacy = 'date' in meta && meta.periodStart === undefined
+        if (!isLegacy) {
+          return fallback
+        }
+        try {
+          const tournament = await this.load(meta.id)
+          return tournament ? toMeta(tournament) : fallback
+        } catch {
+          return fallback
+        }
+      }),
+    )
   }
 
   async remove(id: ID): Promise<void> {

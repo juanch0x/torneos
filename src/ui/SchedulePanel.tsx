@@ -29,10 +29,12 @@ import { exportTournamentXlsx } from '../export'
 import { useTournamentStore } from '../store/tournamentStore'
 import { createExportXlsxController, initialExportXlsxState } from './exportXlsxController'
 import { MobileMatchCard } from './MobileMatchCard'
-import { ResultTriggerButton } from './ResultTriggerButton'
-import { ResultDrawer } from './ResultDrawer'
-import { formatDateTime } from './format'
-import { getMutedSurfaceStyle } from './surfaceStyles'
+import { formatShortDate, formatDayDateTime, formatTimeRange } from './format'
+import { getMutedSurfaceStyle, guidanceGradient } from './surfaceStyles'
+import { useCategoryDisplay } from './categoryColors'
+import { ErrorIcon, SuccessIcon, WarningIcon } from './icons'
+
+const REORDER_ICON = { success: <SuccessIcon />, warning: <WarningIcon />, red: <ErrorIcon /> } as const
 
 interface MatchInfo {
   match: Match
@@ -43,11 +45,6 @@ interface MatchInfo {
   labelB: string
 }
 
-export function isFixtureDurationLocked(tournament: Tournament): boolean {
-  return tournament.fixtureSettings?.matchDurationMinutes != null
-    && tournament.categories.some((category) => category.matches.some((match) => match.result != null))
-}
-
 export function withCalendarOverride(calendar: TournamentCalendar, override: CalendarDayOverride | null, date: string): TournamentCalendar {
   return {
     ...calendar,
@@ -55,6 +52,17 @@ export function withCalendarOverride(calendar: TournamentCalendar, override: Cal
       ? [...calendar.overrides.filter((item) => item.date !== date), override].sort((a, b) => a.date.localeCompare(b.date))
       : calendar.overrides.filter((item) => item.date !== date),
   }
+}
+
+export function persistCalendarDraft(
+  nextCalendar: TournamentCalendar,
+  setFixtureCalendar: (calendar: TournamentCalendar) => void,
+): boolean {
+  if (validateTournamentCalendar(nextCalendar) === null) {
+    setFixtureCalendar(nextCalendar)
+    return true
+  }
+  return false
 }
 
 // Collects ALL tournament matches with human-readable labels and their category id.
@@ -132,7 +140,7 @@ function FixtureOutcomeSummary({
       p={{ base: 'md', sm: 'lg' }}
       radius="xl"
       style={{
-        background: `linear-gradient(135deg, ${theme.colors.clay[0]} 0%, ${theme.white} 55%, ${theme.colors.courtTeal[0]} 100%)`,
+        background: guidanceGradient(55),
         borderColor: theme.other.borderSubtle,
       }}
     >
@@ -140,16 +148,16 @@ function FixtureOutcomeSummary({
         <Group justify="space-between" align="flex-start" gap="sm">
           <Stack gap={4}>
             <Group gap="xs">
-              <Badge color={hasExceptions ? 'blue' : 'green'}>
+              <Badge color={hasExceptions ? 'primary' : 'success'}>
                 {hasExceptions ? 'Revisión puntual' : 'Listo para revisar'}
               </Badge>
               <Title order={3}>
-                {hasExceptions ? 'Fixture generado' : 'Fixture listo'}
+                {hasExceptions ? 'Calendario generado' : 'Calendario listo'}
               </Title>
             </Group>
             <Text c="dimmed" size="sm">
               {hasExceptions
-                ? 'La mayor parte del fixture ya está lista. Revisá solo los pendientes si hace falta.'
+                ? 'La mayor parte del calendario ya está listo. Revisá solo los pendientes si hace falta.'
                 : 'Los partidos agendados ya están listos para revisar, mover y exportar.'}
             </Text>
           </Stack>
@@ -206,6 +214,7 @@ export const CALENDAR_DISCLOSURE_BUTTON_TYPE = 'button'
 const columnHelper = createColumnHelper<Slot>()
 
 export function SchedulePanel({ tournament }: { tournament: Tournament }) {
+  const categoryColor = useCategoryDisplay()
   const theme = useMantineTheme()
   const generateFixture = useTournamentStore((s) => s.generateFixture)
   const setFixtureCalendar = useTournamentStore((s) => s.setFixtureCalendar)
@@ -213,11 +222,10 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
   const moveMatchToSlot = useTournamentStore((s) => s.moveMatchToSlot)
   const addPairUnavailableWindow = useTournamentStore((s) => s.addPairUnavailableWindow)
   const removePairUnavailableWindow = useTournamentStore((s) => s.removePairUnavailableWindow)
-  const setMatchResult = useTournamentStore((s) => s.setMatchResult)
 
   const persistedCalendar = tournament.calendar ?? {
-    startDate: tournament.date,
-    endDate: tournament.date,
+    startDate: '',
+    endDate: '',
     defaultWindow: { startsAt: '09:00', endsAt: '22:00' },
     overrides: [],
   }
@@ -229,11 +237,10 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
   const [exceptionEndsAt, setExceptionEndsAt] = useState(calendar.defaultWindow.endsAt)
   const [calendarError, setCalendarError] = useState<string | null>(null)
   const [exceptionsOpened, setExceptionsOpened] = useState(false)
-  const [openMatch, setOpenMatch] = useState<MatchInfo | null>(null)
   const [draggedMatchId, setDraggedMatchId] = useState<ID | null>(null)
   const [dropTargetId, setDropTargetId] = useState<ID | null>(null)
   const [reorderFeedback, setReorderFeedback] =
-    useState<{ color: 'green' | 'orange' | 'red'; message: string } | null>(null)
+    useState<{ color: 'success' | 'warning' | 'red'; message: string } | null>(null)
   const [unavailablePairId, setUnavailablePairId] = useState<string | null>(null)
   const [unavailableStartsAt, setUnavailableStartsAt] = useState('')
   const [unavailableEndsAt, setUnavailableEndsAt] = useState('')
@@ -270,14 +277,13 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
 
   const unscheduledMatches = useMemo(
     () => [...matches.values()]
-      .filter((info) => info.match.result == null && info.match.scheduledAt == null)
+      .filter((info) => info.match.scheduledAt == null)
       .sort((a, b) => a.label.localeCompare(b.label)),
     [matches],
   )
 
   const openSlots = data.filter((slot) => !slot.matchId)
   const scheduledMatchesCount = data.length - openSlots.length
-  const durationLocked = isFixtureDurationLocked(tournament)
 
   function handleReorder(matchId: ID, slotId: ID) {
     const outcome = moveMatchToSlot(matchId, slotId)
@@ -292,20 +298,19 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
       const warning = outcome.createsBackToBack
         ? ' Atención: una pareja quedó con partidos consecutivos.'
         : ''
-      setReorderFeedback({ color: outcome.createsBackToBack ? 'orange' : 'green', message: `Partido reordenado.${shifted}${warning}` })
+      setReorderFeedback({ color: outcome.createsBackToBack ? 'warning' : 'success', message: `Partido reordenado.${shifted}${warning}` })
       return
     }
 
     if (outcome.status === 'no-op') {
-      setReorderFeedback({ color: 'orange', message: 'El partido ya estaba en esa franja.' })
+      setReorderFeedback({ color: 'warning', message: 'El partido ya estaba en esa franja.' })
       return
     }
 
     const messages = {
       'missing-match-or-slot': 'No se encontró el partido o la franja de destino.',
       'match-is-unscheduled': 'Solo se pueden reordenar partidos que ya tienen horario.',
-      'played-match': 'No se puede mover ni cruzar un partido que ya tiene resultado.',
-      'availability-conflict': 'El movimiento entra en conflicto con la disponibilidad de una pareja.',
+      'availability-conflict': 'El movimiento entra en conflicto con una restricción de una pareja.',
     }
     setReorderFeedback({ color: 'red', message: messages[outcome.reason ?? 'missing-match-or-slot'] })
   }
@@ -322,7 +327,7 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
       }),
       columnHelper.accessor('startsAt', {
         header: 'Cuándo',
-        cell: (ctx) => formatDateTime(ctx.getValue()),
+        cell: (ctx) => <span className="tn-time">{formatDayDateTime(ctx.getValue())}</span>,
       }),
       columnHelper.display({
         id: 'partido',
@@ -333,26 +338,12 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
           return info ? (
             <Group gap="xs" wrap="nowrap">
               <Text size="sm">{info.label}</Text>
-              {info.match.result == null && <Badge size="xs" variant="light">Arrastrable</Badge>}
+              <Badge size="xs" variant="light">Arrastrable</Badge>
             </Group>
           ) : (
             <Text span c="dimmed">
               — libre —
             </Text>
-          )
-        },
-      }),
-      columnHelper.display({
-        id: 'resultado',
-        header: 'Resultado',
-        cell: ({ row }) => {
-          const info = row.original.matchId ? matches.get(row.original.matchId) : undefined
-          if (!info) return null
-          return (
-            <ResultTriggerButton
-              result={info.match.result}
-              onOpen={() => setOpenMatch(info)}
-            />
           )
         },
       }),
@@ -398,14 +389,10 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
       columnHelper.display({
         id: 'acciones',
         header: '',
-        cell: ({ row }) => {
-          const match = row.original.matchId ? matches.get(row.original.matchId)?.match : undefined
-          if (match?.result != null) return <Text size="xs" c="dimmed">Resultado bloqueado</Text>
-          return <Button size="xs" variant="subtle" color="red" onClick={() => removeSlot(row.original.id)}>Quitar</Button>
-        },
+        cell: ({ row }) => <Button size="xs" variant="subtle" color="red" onClick={() => removeSlot(row.original.id)}>Quitar</Button>,
       }),
     ],
-    [matches, data, removeSlot, setOpenMatch, tournament],
+    [matches, data, removeSlot, tournament],
   )
 
   const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel() })
@@ -416,19 +403,15 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
 
   function persistCalendar(nextCalendar: TournamentCalendar): void {
     setCalendar(nextCalendar)
-    setFixtureCalendar(nextCalendar)
+    persistCalendarDraft(nextCalendar, setFixtureCalendar)
   }
 
   function handleGenerate() {
     const calendar = currentCalendar()
-    if (durationLocked && duration !== tournament.fixtureSettings?.matchDurationMinutes) {
-      setCalendarError('La duración no puede cambiar después de cargar resultados.')
-      return
-    }
     const error = validateTournamentCalendar(calendar)
     if (error) { setCalendarError(error); return }
     if (!hasScheduleableMatches(tournament)) {
-      setCalendarError('No hay partidos para agendar. Cargá al menos dos parejas en un grupo antes de generar el fixture.')
+      setCalendarError('No hay partidos para agendar. Cargá al menos dos parejas en un grupo antes de generar el calendario.')
       return
     }
     if (buildCalendarSlots(calendar, duration).length === 0) {
@@ -478,16 +461,11 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
         <MobileMatchCard
           key={slot.id}
           matchNumber={info.match.number}
-          contextLabel={formatDateTime(slot.startsAt)}
+          contextLabel={formatDayDateTime(slot.startsAt)}
           metaLabel={info.label}
           teamA={info.labelA}
           teamB={info.labelB}
-          score={info.match.result}
-          statusLabel={info.match.result ? 'Jugado' : 'Pendiente'}
-          actionLabel={info.match.result ? 'Editar resultado' : 'Cargar resultado'}
-          actionVariant={info.match.result ? 'light' : 'filled'}
-          accentColor={info.color}
-          onOpenResult={() => setOpenMatch(info)}
+          accentColor={categoryColor(info.color).bg}
         />
       )
     }
@@ -501,7 +479,7 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
       >
         <Stack gap="xs">
           <Group justify="space-between" gap="xs" wrap="wrap">
-            <Text size="sm" c="dimmed">{formatDateTime(slot.startsAt)}</Text>
+            <Text size="sm" c="dimmed" className="tn-time">{formatDayDateTime(slot.startsAt)}</Text>
             <Badge color="gray">Franja libre</Badge>
           </Group>
           <Text c="dimmed" size="sm">
@@ -517,12 +495,12 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
       <Stack gap="md">
         <Stack gap={4}>
           <Group gap="xs" wrap="wrap">
-            <Badge color="courtTeal">Una sola cancha</Badge>
+            <Badge color="primary">Una sola cancha</Badge>
             <Badge color="gray">Todas las categorías</Badge>
           </Group>
-          <Title order={2}>Fixture y horarios</Title>
+          <Title order={2}>Calendario y horarios</Title>
           <Text c="dimmed" size="sm">
-            Generá la grilla base, reordená partidos con las flechas y usá disponibilidades para reacomodar sin tocar la lógica del torneo.
+            Generá la grilla base, reordená partidos con las flechas y usá restricciones para reacomodar sin tocar la lógica del torneo.
           </Text>
         </Stack>
 
@@ -537,16 +515,16 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
               <TextInput label="Hasta" type="date" value={calendar.endDate} onInput={(e) => persistCalendar({ ...currentCalendar(), endDate: e.currentTarget.value })} />
               <TextInput label="Horario habitual desde" type="time" value={calendar.defaultWindow.startsAt} onInput={(e) => persistCalendar({ ...currentCalendar(), defaultWindow: { ...currentCalendar().defaultWindow, startsAt: e.currentTarget.value } })} />
               <TextInput label="Hasta" type="time" value={calendar.defaultWindow.endsAt} onInput={(e) => persistCalendar({ ...currentCalendar(), defaultWindow: { ...currentCalendar().defaultWindow, endsAt: e.currentTarget.value } })} />
-              <NumberInput label="Duración (min)" min={1} disabled={durationLocked} style={{ width: '7rem' }} value={duration} onChange={(value) => setDuration(Math.max(1, typeof value === 'number' ? value || 1 : 1))} />
-              <Button onClick={handleGenerate}>⚡ Generar fixture</Button>
+              <NumberInput label="Duración (min)" min={1} style={{ width: '7rem' }} value={duration} onChange={(value) => setDuration(Math.max(1, typeof value === 'number' ? value || 1 : 1))} />
+              <Button onClick={handleGenerate}>⚡ Generar calendario</Button>
               <Button type="button" variant="default" onClick={() => void handleExportXlsx()} disabled={exportState.isExporting} loading={exportState.isExporting}>Export XLSX</Button>
             </Group>
-            <Text c="dimmed" size="sm">{durationLocked ? 'La duración queda fija porque ya hay resultados cargados. Podés seguir ajustando días y horarios.' : 'Elegí un rango y un horario habitual. Solo cargá excepciones cuando un día sea distinto.'}</Text>
+            <Text c="dimmed" size="sm">Elegí un rango y un horario habitual. Solo cargá excepciones cuando un día sea distinto.</Text>
             <Button type={CALENDAR_DISCLOSURE_BUTTON_TYPE} variant="subtle" size="compact-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setExceptionsOpened((opened) => !opened)}>
               {exceptionsOpened ? 'Ocultar cambios por día' : 'Cambiar horario de un día'}
             </Button>
             <Collapse expanded={exceptionsOpened}>
-              <Paper p="sm" radius="lg" style={{ backgroundColor: theme.white, borderColor: theme.other.borderSubtle }}>
+              <Paper p="sm" radius="lg" style={{ backgroundColor: 'var(--tn-surface)', borderColor: theme.other.borderSubtle }}>
                 <Stack gap="xs">
                   <Text fw={600} size="sm">Excepción por día</Text>
                   <Group gap="sm" wrap="wrap" align="flex-end">
@@ -555,14 +533,14 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
                     {exceptionKind === 'custom' && <><TextInput label="Desde" type="time" value={exceptionStartsAt} onChange={(e) => setExceptionStartsAt(e.currentTarget.value)} /><TextInput label="Hasta" type="time" value={exceptionEndsAt} onChange={(e) => setExceptionEndsAt(e.currentTarget.value)} /></>}
                     <Button type="button" variant="light" onClick={handleAddException}>Guardar excepción</Button>
                   </Group>
-                  {calendar.overrides.map((override) => <Group key={override.date} justify="space-between"><Text size="sm">{override.date} · {override.kind === 'closed' ? 'Club cerrado' : `${override.startsAt} a ${override.endsAt}`}</Text><Button type="button" size="xs" variant="subtle" color="red" onClick={() => { const nextCalendar = withCalendarOverride(currentCalendar(), null, override.date); persistCalendar(nextCalendar) }}>Quitar</Button></Group>)}
+                  {calendar.overrides.map((override) => <Group key={override.date} justify="space-between"><Text size="sm">{formatShortDate(override.date)} · {override.kind === 'closed' ? 'Club cerrado' : `${override.startsAt} a ${override.endsAt}`}</Text><Button type="button" size="xs" variant="subtle" color="red" onClick={() => { const nextCalendar = withCalendarOverride(currentCalendar(), null, override.date); persistCalendar(nextCalendar) }}>Quitar</Button></Group>)}
                 </Stack>
               </Paper>
             </Collapse>
             {calendarError && (
-              <Alert
+              <Alert icon={<ErrorIcon />}
                 color="red"
-                title={calendarError.startsWith('No hay partidos') ? 'Faltan partidos para generar el fixture' : 'Revisá el calendario'}
+                title={calendarError.startsWith('No hay partidos') ? 'Faltan partidos para generar el calendario' : 'Revisá el calendario'}
               >
                 {calendarError}
               </Alert>
@@ -571,13 +549,13 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
         </Paper>
 
         {reorderFeedback && (
-          <Alert color={reorderFeedback.color} title={reorderFeedback.color === 'red' ? 'No se pudo reordenar' : 'Orden del fixture'}>
+          <Alert color={reorderFeedback.color} icon={REORDER_ICON[reorderFeedback.color]} title={reorderFeedback.color === 'red' ? 'No se pudo reordenar' : 'Orden del calendario'}>
             <Text size="sm">{reorderFeedback.message}</Text>
           </Alert>
         )}
 
         {exportState.errorMessage && (
-          <Alert color="red" title="Error al exportar">
+          <Alert icon={<ErrorIcon />} color="red" title="Error al exportar">
             <Text size="sm">{exportState.errorMessage}</Text>
           </Alert>
         )}
@@ -599,11 +577,11 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
             <Group justify="space-between" align="flex-start" gap="sm" wrap="wrap">
               <Stack gap={4}>
                 <Group gap="xs" wrap="wrap">
-                  <Title order={3}>Disponibilidad de parejas</Title>
-                  <Badge color="blue">Reacomodo guiado</Badge>
+                  <Title order={3}>Restricciones de parejas</Title>
+                  <Badge color="primary">Reacomodo guiado</Badge>
                 </Group>
                 <Text c="dimmed" size="sm">
-                  Registrá excepciones puntuales para una pareja y el fixture reubica lo necesario sin cambiar las reglas de agenda.
+                  Registrá excepciones puntuales para una pareja y el calendario reubica lo necesario sin cambiar las reglas de agenda.
                 </Text>
               </Stack>
 
@@ -643,9 +621,9 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
             </Group>
 
             {(tournament.pairUnavailableWindows ?? []).length === 0 ? (
-              <Paper p="sm" radius="lg" style={{ backgroundColor: theme.white, borderColor: theme.other.borderSubtle }}>
+              <Paper p="sm" radius="lg" style={{ backgroundColor: 'var(--tn-surface)', borderColor: theme.other.borderSubtle }}>
                 <Text size="sm" c="dimmed">
-                  Todavía no hay excepciones cargadas. Si aparece un conflicto puntual, agregalo acá y el fixture se reacomoda.
+                  Todavía no hay excepciones cargadas. Si aparece un conflicto puntual, agregalo acá y el calendario se reacomoda.
                 </Text>
               </Paper>
             ) : (
@@ -653,14 +631,14 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
                 {(tournament.pairUnavailableWindows ?? []).map((window) => {
                   const pair = pairOptions.find((option) => option.value === window.pairId)
                   return (
-                    <Paper key={window.id} p="sm" radius="lg" style={{ backgroundColor: theme.white, borderColor: theme.other.borderSubtle }}>
+                    <Paper key={window.id} p="sm" radius="lg" style={{ backgroundColor: 'var(--tn-surface)', borderColor: theme.other.borderSubtle }}>
                       <Group justify="space-between" gap="xs" wrap="wrap">
                         <Box style={{ flex: '1 1 18rem' }}>
                           <Text size="sm" fw={600}>
                             {pair?.label ?? window.pairId}
                           </Text>
-                          <Text size="sm" c="dimmed">
-                            {formatDateTime(window.startsAt)} → {formatDateTime(window.endsAt)}{window.reason ? ` · ${window.reason}` : ''}
+                          <Text size="sm" c="dimmed" className="tn-time">
+                            {formatTimeRange(window.startsAt, window.endsAt)}{window.reason ? ` · ${window.reason}` : ''}
                           </Text>
                         </Box>
                         <Button type="button" size="xs" variant="subtle" color="red" onClick={() => removePairUnavailableWindow(window.id)}>
@@ -683,16 +661,16 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
           >
             <Stack gap="xs">
               <Group gap="xs" wrap="wrap">
-                <Badge color={calendarError ? 'red' : 'gray'}>
+                <Badge color={calendarError ? 'red' : 'gray'} leftSection={calendarError ? <ErrorIcon size={12} /> : undefined}>
                   {!hasScheduleableMatches(tournament) ? 'Faltan partidos por agendar' : calendarError ? 'Calendario sin capacidad' : 'Sin calendario todavía'}
                 </Badge>
-                {!calendarError && <Badge color="courtTeal">Paso siguiente</Badge>}
+                {!calendarError && <Badge color="primary">Paso siguiente</Badge>}
               </Group>
               <Text fw={700}>
-                {!hasScheduleableMatches(tournament) ? 'Faltan parejas o grupos con partidos' : calendarError ? 'No se pudo generar el fixture' : 'Todavía no hay horarios generados'}
+                {!hasScheduleableMatches(tournament) ? 'Faltan parejas o grupos con partidos' : calendarError ? 'No se pudo generar el calendario' : 'Todavía no hay horarios generados'}
               </Text>
               <Text c="dimmed" size="sm">
-                {calendarError ?? 'Definí categorías, grupos y parejas; después tocá "Generar fixture" para crear cruces, franjas y el primer orden de juego.'}
+                {calendarError ?? 'Definí categorías, grupos y parejas; después tocá "Generar calendario" para crear partidos, franjas y el primer orden de juego.'}
               </Text>
             </Stack>
           </Paper>
@@ -723,14 +701,14 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
                   return (
                     <Table.Tr
                       key={row.id}
-                      draggable={Boolean(info && info.match.result == null)}
+                      draggable={Boolean(info)}
                       title={draggedMatchId
                         ? (dropPreview?.status === 'moved'
                           ? 'Soltá para reordenar esta franja'
                           : 'Esta franja no admite el movimiento')
-                        : (info?.match.result == null ? 'Arrastrá para reordenar' : undefined)}
+                        : (info ? 'Arrastrá para reordenar' : undefined)}
                       onDragStart={(event) => {
-                        if (!info || info.match.result != null) return
+                        if (!info) return
                         event.dataTransfer.effectAllowed = 'move'
                         event.dataTransfer.setData('text/plain', info.match.id)
                         setDraggedMatchId(info.match.id)
@@ -756,10 +734,10 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
                         setDropTargetId(null)
                       }}
                       style={{
-                        ...(info ? { boxShadow: `inset 4px 0 0 ${info.color}` } : {}),
-                        ...(isDropTarget ? { backgroundColor: theme.colors.courtTeal[1], outline: `2px solid ${theme.colors.courtTeal[6]}` } : {}),
+                        ...(info ? { boxShadow: `inset 4px 0 0 ${categoryColor(info.color).bg}` } : {}),
+                        ...(isDropTarget ? { backgroundColor: 'var(--mantine-primary-color-light)', outline: '2px solid var(--mantine-primary-color-filled)' } : {}),
                         ...(isInvalidTarget ? { opacity: 0.55 } : {}),
-                        ...(info?.match.result == null ? { cursor: 'grab' } : {}),
+                        ...(info ? { cursor: 'grab' } : {}),
                       }}
                     >
                       {row.getVisibleCells().map((cell) => (
@@ -775,17 +753,6 @@ export function SchedulePanel({ tournament }: { tournament: Tournament }) {
           </Table.ScrollContainer>
         )}
       </Stack>
-
-      <ResultDrawer
-        match={openMatch?.match ?? null}
-        opened={openMatch !== null}
-        onClose={() => setOpenMatch(null)}
-        onSubmit={(result) => {
-          if (openMatch) setMatchResult(openMatch.categoryId, openMatch.match.id, result)
-        }}
-        labelA={openMatch?.labelA ?? ''}
-        labelB={openMatch?.labelB ?? ''}
-      />
     </Paper>
   )
 }

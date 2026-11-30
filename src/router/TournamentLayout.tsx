@@ -1,55 +1,67 @@
-import { Link, Outlet, useNavigate, useParams, useLocation } from '@tanstack/react-router'
+import { PreparationNavigationGuard } from './PreparationNavigationGuard'
+import { Navigate, Outlet, useNavigate, useParams, useLocation } from '@tanstack/react-router'
 import { useEffect } from 'react'
-import { Box, Breadcrumbs, Group, Loader, Paper, Stack, Tabs, Text, Title, useMantineTheme } from '@mantine/core'
+import { Alert, Button, Box, Breadcrumbs, Group, Loader, Paper, Stack, Tabs, Text, Title, useMantineTheme } from '@mantine/core'
 import { useTournamentStore } from '../store/tournamentStore'
 import { deriveCockpitGuidance } from '../ui/cockpitGuidance'
 import { CockpitGuidanceCard } from '../ui/CockpitGuidanceCard'
-import { formatDate } from '../ui/format'
+import { formatTournamentPeriod } from '../ui/tournamentPeriod'
 import { NotFound } from './NotFound'
+import { isV2SetupComplete, isV2SetupLocked } from '../domain/v2Setup'
+import { ErrorIcon } from '../ui/icons'
+import { RouterLink } from '../ui/RouterLink'
 
 export function TournamentLayout() {
   const { id } = useParams({ from: '/tournaments/$id' })
   const current = useTournamentStore((s) => s.current)
   const status = useTournamentStore((s) => s.status)
+  const loadError = useTournamentStore((s) => s.loadError)
+  const saveError = useTournamentStore((s) => s.saveError)
+  const editsEnabled = useTournamentStore((s) => s.editsEnabled)
+  const savePending = useTournamentStore((s) => s.savePending)
   const loadTournament = useTournamentStore((s) => s.loadTournament)
   const navigate = useNavigate()
   const location = useLocation()
   const theme = useMantineTheme()
 
+  // v2 pages write through the repository directly: reread on entry so the v1 copy is never stale.
   useEffect(() => {
-    void loadTournament(id)
+    void loadTournament(id, !useTournamentStore.getState().savePending)
   }, [id, loadTournament])
 
   if (status === 'idle' || status === 'loading') return <Loader size="sm" m="md" />
+  if (status === 'error') return <Alert icon={<ErrorIcon />} color="red">{loadError}<Button onClick={() => void loadTournament(id, true)}>Reintentar lectura</Button></Alert>
   if (status === 'not-found' || !current) return <NotFound />
+  if (status === 'loaded' && !isV2SetupComplete(current) && !isV2SetupLocked(current)) {
+    return <Navigate to="/v2/configuration" search={{ tournamentId: id }} replace />
+  }
 
-  const activeTab = location.pathname.endsWith('/results')
-    ? 'results'
-    : location.pathname.endsWith('/fixture')
-      ? 'fixture'
-      : 'groups'
+  const activeTab = location.pathname.endsWith('/fixture') ? 'fixture' : null
+  // Pairs and groups live in the v2 preparation page; the layout only hosts the legacy fixture.
+  if (!activeTab) return <Navigate to="/v2/groups" search={{ tournamentId: id }} replace />
 
   const handleTabChange = (value: string | null) => {
     if (value === 'groups') {
-      void navigate({ to: '/tournaments/$id/groups', params: { id } })
+      void navigate({ to: '/v2/groups', search: { tournamentId: id } })
     } else if (value === 'fixture') {
       void navigate({ to: '/tournaments/$id/fixture', params: { id } })
-    } else if (value === 'results') {
-      void navigate({ to: '/tournaments/$id/results', params: { id }, search: { categoryId: undefined } })
     }
   }
 
-  const sectionLabel = activeTab === 'results' ? 'Resultados' : activeTab === 'fixture' ? 'Fixture' : 'Grupos'
+  const sectionLabel = 'Calendario'
   const guidance = deriveCockpitGuidance(current)
 
   return (
     <Stack gap="lg">
+      <PreparationNavigationGuard />
       <Paper p={{ base: 'md', sm: 'lg' }}>
         <Stack gap="lg">
           <Group justify="space-between" align="flex-start" gap="md" wrap="wrap">
             <Stack gap="xs" style={{ flex: '1 1 22rem' }}>
+              {saveError && <Alert icon={<ErrorIcon />} color="red">{saveError}</Alert>}
+              {savePending && <Text role="status">Guardando…</Text>}
               <Breadcrumbs>
-                <Link to="/">Torneos</Link>
+                <RouterLink to="/" size="sm">Torneos</RouterLink>
                 <Text span size="sm">
                   {current.name}
                 </Text>
@@ -79,7 +91,7 @@ export function TournamentLayout() {
               <Text size="xs" c="dimmed">
                 Fecha del torneo
               </Text>
-              <Text fw={700}>{formatDate(current.calendar?.startDate ?? current.date)}</Text>
+              <Text fw={700}>{formatTournamentPeriod(current.calendar?.startDate, current.calendar?.endDate)}</Text>
             </Paper>
           </Group>
 
@@ -105,13 +117,12 @@ export function TournamentLayout() {
           }}
         >
           <Tabs.List grow>
-            <Tabs.Tab value="groups">Grupos</Tabs.Tab>
-            <Tabs.Tab value="fixture">Fixture</Tabs.Tab>
-            <Tabs.Tab value="results">Resultados</Tabs.Tab>
+            <Tabs.Tab value="groups">Categorías y parejas</Tabs.Tab>
+            <Tabs.Tab value={activeTab}>Calendario legacy</Tabs.Tab>
           </Tabs.List>
         </Tabs>
 
-        <Box p={{ base: 'md', sm: 'lg' }}>
+        <Box component="fieldset" disabled={!editsEnabled} p={{ base: 'md', sm: 'lg' }} style={{ border: 0, minWidth: 0, margin: 0 }}>
           <Outlet />
         </Box>
       </Paper>

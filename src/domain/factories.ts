@@ -1,21 +1,15 @@
+import { getCategoryColor } from './categoryPalette'
 import type { Category, Group, Pair, Slot, Tournament } from './types'
 
 function now(): string {
   return new Date().toISOString()
 }
 
-export function createTournament(name: string, date: string): Tournament {
+export function createTournament(name: string): Tournament {
   const timestamp = now()
   return {
     id: crypto.randomUUID(),
     name,
-    date,
-    calendar: {
-      startDate: date,
-      endDate: date,
-      defaultWindow: { startsAt: '09:00', endsAt: '22:00' },
-      overrides: [],
-    },
     slots: [],
     categories: [],
     createdAt: timestamp,
@@ -28,13 +22,6 @@ export function createSlot(startsAt: string): Slot {
     id: crypto.randomUUID(),
     startsAt,
   }
-}
-
-// Color claro y sutil al azar (pastel) para identificar la categoría a simple
-// vista en el fixture. Lightness alto → tono suave que no molesta.
-export function randomLightColor(): string {
-  const hue = Math.floor(Math.random() * 360)
-  return `hsl(${hue}, 70%, 90%)`
 }
 
 // Etiqueta alfabética para grupos: A, B, ... Z. Más allá de 26 cae a un número
@@ -52,14 +39,20 @@ export function createGroup(index: number): Group {
   }
 }
 
-export function createCategory(name: string, numGroups: number): Category {
+export function createCategory(
+  name: string,
+  numGroups: number,
+  colorOrIndex: string | number = 0,
+): Category {
+  const color =
+    typeof colorOrIndex === 'string' ? colorOrIndex : getCategoryColor(colorOrIndex)
   const groups: Group[] = Array.from({ length: Math.max(0, numGroups) }, (_, i) =>
     createGroup(i),
   )
   return {
     id: crypto.randomUUID(),
     name,
-    color: randomLightColor(),
+    color,
     config: { numGroups, format: 'round-robin' },
     pairs: [],
     groups,
