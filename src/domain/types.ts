@@ -23,8 +23,14 @@ export interface PairUnavailableWindow {
 export interface FixtureSettings {
   automaticWeekdays?: number[] // ISO1(Monday)–7(Sunday); absent defaults to Monday–Friday in V2 only
   automaticWindow?: DailyTimeWindow // optional legacy fallback: physical default court hours
+  tournamentDayHours?: TournamentDayHours[] // per-date replacements of automaticWindow (generation only)
   matchDurationMinutes: number
 }
+
+/** Tournament hours for one specific date: different hours, or no matches at all. */
+export type TournamentDayHours =
+  | { date: string; kind: 'custom'; startsAt: string; endsAt: string }
+  | { date: string; kind: 'closed' }
 
 export interface TournamentCalendar {
   startDate: string // ISO date YYYY-MM-DD

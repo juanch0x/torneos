@@ -127,6 +127,7 @@ describe('V2 setup predicates (T1)', () => {
         tournamentOpensAt: '09:00',
         tournamentClosesAt: '16:00',
         duration: '30',
+        tournamentDayHours: [],
         automaticWeekdays: [1, 2, 3, 4, 5],
         categories: [
           {

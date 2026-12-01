@@ -57,7 +57,7 @@ it('renders matching 24-hour controls with accessible individual range errors, a
 
 
 it('renders separate physical and automatic hour sections with four consistent 24-hour controls and legacy explanation', () => {
-  const html = renderToStaticMarkup(<MantineProvider><V2HourWindowsFields draft={{ startDate: '', endDate: '', opensAt: '15:00', closesAt: '22:00', tournamentOpensAt: '18:00', tournamentClosesAt: '22:00', duration: '', automaticWeekdays: [1,2,3,4,5] }} disabled={false} legacy onWeekdaysChange={() => {}} onChange={() => {}} /></MantineProvider>)
+  const html = renderToStaticMarkup(<MantineProvider><V2HourWindowsFields draft={{ startDate: '', endDate: '', opensAt: '15:00', closesAt: '22:00', tournamentOpensAt: '18:00', tournamentClosesAt: '22:00', duration: '', automaticWeekdays: [1,2,3,4,5], tournamentDayHours: [] }} disabled={false} legacy onWeekdaysChange={() => {}} onChange={() => {}} /></MantineProvider>)
   expect(html).toContain('Disponibilidad de la cancha'); expect(html).toContain('Horario del torneo'); expect(html).toContain('La generación automática usará este horario')
   expect(html).toContain('por compatibilidad'); const inputs = html.match(/<input[^>]+>/g)!.filter(input => !input.includes('type="checkbox"')); expect(inputs).toHaveLength(4)
   for (const input of inputs) { expect(input).toContain('type="text"'); expect(input).toContain('placeholder="HH:mm"') }

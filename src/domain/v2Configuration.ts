@@ -1,12 +1,12 @@
 import { getV2AutomaticWindow, getV2AutomaticDay, getV2AutomaticWeekdays, v2AutomaticWeekday } from './v2AutomaticHours'
-import type { Tournament } from './types'
+import type { Tournament, TournamentDayHours } from './types'
 import { getV2RestrictionConfig, v2LocalDateTime } from './v2Restrictions'
 import { parseV2Timestamp, v2CourtDay } from './v2Display'
 import { v2ConfigurationDraftIssues, type V2DraftIssue } from './v2SetupSchema'
-export interface V2ConfigurationDraft { startDate: string; endDate: string; opensAt: string; closesAt: string; tournamentOpensAt: string; tournamentClosesAt: string; duration: string; automaticWeekdays: number[] }
+export interface V2ConfigurationDraft { startDate: string; endDate: string; opensAt: string; closesAt: string; tournamentOpensAt: string; tournamentClosesAt: string; duration: string; automaticWeekdays: number[]; tournamentDayHours: TournamentDayHours[] }
 export function getV2ConfigurationDraft(source: Tournament): V2ConfigurationDraft {
   const automatic = source.fixtureSettings?.automaticWindow === undefined ? source.calendar?.defaultWindow : source.fixtureSettings.automaticWindow
-  return { automaticWeekdays: [...(getV2AutomaticWeekdays(source) ?? [])].sort((a,b) => a-b), tournamentOpensAt: typeof automatic?.startsAt === 'string' ? automatic.startsAt : '', tournamentClosesAt: typeof automatic?.endsAt === 'string' ? automatic.endsAt : '', startDate: source.calendar?.startDate ?? '', endDate: source.calendar?.endDate ?? '', opensAt: source.calendar?.defaultWindow?.startsAt ?? '', closesAt: source.calendar?.defaultWindow?.endsAt ?? '', duration: source.fixtureSettings?.matchDurationMinutes === undefined ? '' : String(source.fixtureSettings.matchDurationMinutes) }
+  return { tournamentDayHours: (source.fixtureSettings?.tournamentDayHours ?? []).map(entry => ({ ...entry })), automaticWeekdays: [...(getV2AutomaticWeekdays(source) ?? [])].sort((a,b) => a-b), tournamentOpensAt: typeof automatic?.startsAt === 'string' ? automatic.startsAt : '', tournamentClosesAt: typeof automatic?.endsAt === 'string' ? automatic.endsAt : '', startDate: source.calendar?.startDate ?? '', endDate: source.calendar?.endDate ?? '', opensAt: source.calendar?.defaultWindow?.startsAt ?? '', closesAt: source.calendar?.defaultWindow?.endsAt ?? '', duration: source.fixtureSettings?.matchDurationMinutes === undefined ? '' : String(source.fixtureSettings.matchDurationMinutes) }
 }
 export function hasCompleteV2Configuration(source: Tournament | null): boolean {
   const duration = source?.fixtureSettings?.matchDurationMinutes
@@ -19,14 +19,21 @@ export function applyV2Configuration(source: Tournament, draft: V2ConfigurationD
   const overrides = source.calendar?.overrides ?? []
   const outside = overrides.find(override => override.date < draft.startDate || override.date > draft.endDate)
   if (outside) return { ok: false, error: `La excepción de cancha del ${outside.date} quedaría fuera del período. Ampliá las fechas para conservarla; no se elimina automáticamente.` }
-  const document = { ...source, calendar: { ...source.calendar, startDate: draft.startDate, endDate: draft.endDate, defaultWindow: { ...source.calendar?.defaultWindow, startsAt: draft.opensAt, endsAt: draft.closesAt }, overrides }, fixtureSettings: { ...source.fixtureSettings, automaticWeekdays: [...draft.automaticWeekdays].sort((a,b) => a-b), matchDurationMinutes: duration, automaticWindow: { ...source.fixtureSettings?.automaticWindow, startsAt: draft.tournamentOpensAt, endsAt: draft.tournamentClosesAt } } }
+  const { tournamentDayHours: _previous, ...settings } = source.fixtureSettings ?? {}
+  const dayHours = draft.tournamentDayHours.length ? { tournamentDayHours: draft.tournamentDayHours.map(entry => ({ ...entry })) } : {}
+  const document = { ...source, calendar: { ...source.calendar, startDate: draft.startDate, endDate: draft.endDate, defaultWindow: { ...source.calendar?.defaultWindow, startsAt: draft.opensAt, endsAt: draft.closesAt }, overrides }, fixtureSettings: { ...settings, ...dayHours, automaticWeekdays: [...draft.automaticWeekdays].sort((a,b) => a-b), matchDurationMinutes: duration, automaticWindow: { ...source.fixtureSettings?.automaticWindow, startsAt: draft.tournamentOpensAt, endsAt: draft.tournamentClosesAt } } }
   if (!hasCompleteV2Configuration(document)) return { ok: false, error: 'Hay fechas o excepciones de cancha inválidas. Revisá la configuración; esta pantalla no elimina ni modifica excepciones.' }
   return { ok: true, document }
 }
-export interface V2ConfigurationIssue { kind: 'restriction-period' | 'restriction-hours' | 'invalid-restriction' | 'match-hours' | 'invalid-match' | 'automatic-hours' | 'automatic-weekdays'; id: string; message: string }
+export interface V2ConfigurationIssue { kind: 'restriction-period' | 'restriction-hours' | 'invalid-restriction' | 'match-hours' | 'invalid-match' | 'automatic-hours' | 'automatic-weekdays' | 'tournament-day-hours'; id: string; message: string }
 export function v2ConfigurationIssues(source: Tournament): V2ConfigurationIssue[] {
   const config = getV2RestrictionConfig(source); if (!config) return []
   const issues: V2ConfigurationIssue[] = []
+  const weekdays = getV2AutomaticWeekdays(source)
+  for (const entry of source.fixtureSettings?.tournamentDayHours ?? []) {
+    const outsidePeriod = entry.date < config.calendar.startDate || entry.date > config.calendar.endDate
+    if (outsidePeriod || !weekdays?.includes(v2AutomaticWeekday(entry.date) ?? 0)) issues.push({ kind: 'tournament-day-hours', id: entry.date, message: `Horario del torneo por día ${entry.date}: ${outsidePeriod ? 'queda fuera del período del torneo' : 'no es uno de los días del torneo'}. Se conserva, pero la generación automática lo ignora.` })
+  }
   for (const override of config.calendar.overrides ?? []) if (override.kind === 'custom' && getV2AutomaticWeekdays(source)?.includes(v2AutomaticWeekday(override.date) ?? 0) && !getV2AutomaticDay(source, override.date)) issues.push({ kind: 'automatic-hours', id: override.date, message: `${override.date}: la Disponibilidad de la cancha (${override.startsAt}–${override.endsAt}) no coincide con el Horario del torneo. La generación automática no programará partidos ese día; revisá el horario o el período.` })
   const lower = parseV2Timestamp(config.start)!.instant; const upper = parseV2Timestamp(config.end)!.instant
   const withinCourt = (start: number, end: number) => {
