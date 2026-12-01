@@ -88,5 +88,6 @@ export function configurationIssueText(source: Tournament, issue: V2Configuratio
     case 'automatic-weekdays': return `${matchName} está programado en fin de semana. Se conserva; habilitá ese día si querés incluirlo en futuras generaciones.`
     case 'invalid-match': return `El horario de ${matchName} no se puede validar. Revisá el partido en el calendario; no se modificó.`
     case 'match-hours': return `${matchName} está fuera del período u horario de cancha. Revisá el calendario; su horario se conserva.`
+    case 'tournament-day-hours': return `El horario del torneo del ${formatFullDate(issue.id)} queda fuera del período o de los días del torneo. Se conserva, pero la generación automática lo ignora.`
   }
 }

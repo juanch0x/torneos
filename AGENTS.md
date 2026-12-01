@@ -110,5 +110,20 @@ Gotchas when touching the store/router:
 ## Conventions
 
 - **English for everything that lands in the GitHub repo** — commit messages, PR titles and descriptions, issue text, branch names, and repository docs (README, this file). This holds regardless of the language used in chat.
+- **Exception: `GLOSSARY.md` is bilingual.** Each term is written `Español | English`. The Spanish term is canonical in conversation and in the UI; the English term is the one used in code, commits, PRs, issues and ADRs. Definitions are in neutral Spanish. Add new terms in the same format; never keep a second glossary in another language.
 - **Conventional commits.** No AI attribution / co-author trailers in commit messages.
 - Spec-Driven Development artifacts are versioned under `openspec/changes/<change>/` (hybrid mode: files + persistent memory). Check `state.yaml` there for a change's phase status.
+
+## Agent skills
+
+### Issue tracker
+
+Issues and specs are tracked in GitHub Issues for this repo via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default triage roles, each label string equal to its role name. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.

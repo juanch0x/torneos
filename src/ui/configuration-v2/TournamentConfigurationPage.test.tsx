@@ -101,6 +101,26 @@ describe('tournament configuration page server markup', () => {
     for (const chip of html.match(/<input[^>]*mantine-Chip-input[^>]*>/g)!) expect(chip).not.toContain('disabled')
   })
 
+  it('lists stored tournament day hours and offers to add more while editable', () => {
+    const source = unlockedSample()
+    source.fixtureSettings = { ...source.fixtureSettings!, tournamentDayHours: [{ date: '2026-10-05', kind: 'custom', startsAt: '10:00', endsAt: '12:00' }] }
+    v2SessionStore.getState().acceptSource(source, 't')
+    const html = markup()
+    expect(html).toContain('Horario del torneo por día')
+    expect(html).toContain('value="2026-10-05"')
+    expect(html).toContain('Horario distinto')
+    expect(html).toContain('Agregar horario por día')
+  })
+
+  it('shows tournament day hours read-only after the first generation', () => {
+    const source = sample()
+    source.fixtureSettings = { ...source.fixtureSettings!, tournamentDayHours: [{ date: '2026-10-05', kind: 'closed' }] }
+    v2SessionStore.getState().acceptSource(source, 't')
+    const html = markup()
+    expect(html).toContain('value="2026-10-05"')
+    expect(html).not.toContain('Agregar horario por día')
+  })
+
   it('requires a saved tournament instead of offering demo configuration', () => {
     vi.mocked(useSearch).mockReturnValue({ tournamentId: undefined })
     const html = markup()

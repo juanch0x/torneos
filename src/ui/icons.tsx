@@ -76,3 +76,20 @@ export const MoonIcon = (props: IconProps) => (
     <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z" />
   </Svg>
 )
+
+/** Trash can. */
+export const TrashIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M3 6h18M19 6l-1 14H6L5 6M10 11v6M14 11v6M9 6V4h6v2" />
+  </Svg>
+)
+
+/** Plus sign. */
+export const PlusIcon = (props: IconProps) => (
+  <Svg {...props}>
+    <path d="M12 5v14M5 12h14" />
+  </Svg>
+)
+
+/** Height of an md input label (font-size-md × line-height): offsets a row's icon button to sit level with the inputs. */
+export const INPUT_LABEL_OFFSET = 'calc(var(--mantine-font-size-md) * var(--mantine-line-height))'

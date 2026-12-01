@@ -7,6 +7,7 @@ export function isConfigurationDraftDirty(initial: V2ConfigurationDraft, draft: 
   return fields.some(key => initial[key] !== draft[key])
     || initial.automaticWeekdays.length !== draft.automaticWeekdays.length
     || initial.automaticWeekdays.some((day, index) => day !== draft.automaticWeekdays[index])
+    || JSON.stringify(initial.tournamentDayHours) !== JSON.stringify(draft.tournamentDayHours)
 }
 
 export function isSetupDraftDirty(initial: V2SetupDraft, draft: V2SetupDraft): boolean {

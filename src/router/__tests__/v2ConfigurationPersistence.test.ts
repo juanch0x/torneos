@@ -4,7 +4,7 @@ import { hasCompleteV2Configuration } from '../../domain/v2Configuration'
 import { createV2SessionStore } from '../../store/v2Session'
 import { createV2Reader } from '../v2ReadService'
 import { createV2SessionController } from '../v2SessionController'
-const values = { startDate: '2026-10-05', endDate: '2026-10-06', opensAt: '09:00', closesAt: '16:00', tournamentOpensAt: '09:00', tournamentClosesAt: '16:00', duration: '30', automaticWeekdays: [1,2,3,4,5] }
+const values = { startDate: '2026-10-05', endDate: '2026-10-06', opensAt: '09:00', closesAt: '16:00', tournamentOpensAt: '09:00', tournamentClosesAt: '16:00', duration: '30', automaticWeekdays: [1,2,3,4,5], tournamentDayHours: [] }
 function setup() {
   const missing = sample(); delete missing.calendar; delete missing.fixtureSettings
   missing.slots.forEach(slot => { delete slot.matchId })

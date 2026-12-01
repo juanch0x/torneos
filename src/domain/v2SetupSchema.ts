@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { validV2AutomaticWeekdays } from './v2AutomaticHours'
+import { v2AutomaticWeekday, validV2AutomaticWeekdays, weekdayNames } from './v2AutomaticHours'
+import type { TournamentDayHours } from './types'
 import type { V2ConfigurationDraft } from './v2Configuration'
 import { isV2Date, validV2Hours } from './v2Display'
 import type { V2SetupDraft } from './v2Setup'
@@ -26,6 +27,9 @@ export const v2ConfigurationDraftSchema = z.object({
     error: 'Seleccioná al menos un día.',
     abort: false,
   }),
+  tournamentDayHours: z.array(z.custom<TournamentDayHours>(isDayHoursShape, {
+    error: 'Horario del torneo por día: completá la fecha y el horario de cada día.',
+  })),
   duration: z.string().refine(value => !!value.trim() && Number.isInteger(Number(value)) && Number(value) > 0, 'La duración debe ser una cantidad entera positiva de minutos.'),
 }).superRefine((draft, ctx) => {
   const issue = (path: keyof V2ConfigurationDraft, message: string) => ctx.addIssue({ code: 'custom', path: [path], message })
@@ -43,6 +47,22 @@ export const v2ConfigurationDraftSchema = z.object({
   if (isClosingTime(draft.tournamentClosesAt) && isClosingTime(draft.closesAt) && draft.tournamentClosesAt > draft.closesAt) {
     issue('tournamentClosesAt', 'Debe ser igual o anterior al cierre de la cancha.')
   }
+  draft.tournamentDayHours.forEach((entry, index) => {
+    if (!isDayHoursShape(entry)) return
+    const dayIssue = (message: string) => ctx.addIssue({ code: 'custom', path: ['tournamentDayHours', index], message: `Horario del torneo por día ${dayName(entry.date)} ${displayDate(entry.date)}: ${message}` })
+    if (entry.kind === 'custom' && isOpeningTime(draft.opensAt) && isClosingTime(draft.closesAt) && (entry.startsAt < draft.opensAt || entry.endsAt > draft.closesAt)) {
+      dayIssue(`${entry.startsAt}–${entry.endsAt} queda fuera de la disponibilidad de la cancha (${draft.opensAt}–${draft.closesAt}).`)
+    }
+    if (isV2Date(draft.startDate) && isV2Date(draft.endDate) && (entry.date < draft.startDate || entry.date > draft.endDate)) {
+      dayIssue(`queda fuera del período del torneo (${displayDate(draft.startDate)}–${displayDate(draft.endDate)}). Quitalo o ampliá el período.`)
+    }
+    if (validV2AutomaticWeekdays(draft.automaticWeekdays) && !draft.automaticWeekdays.includes(v2AutomaticWeekday(entry.date) ?? 0)) {
+      dayIssue(`el ${dayName(entry.date)} no es un día del torneo (se juega ${listWeekdays(draft.automaticWeekdays)}). Quitalo o agregá el ${dayName(entry.date)}.`)
+    }
+    if (draft.tournamentDayHours.findIndex(other => isDayHoursShape(other) && other.date === entry.date) !== index) {
+      dayIssue('la fecha está repetida.')
+    }
+  })
 })
 
 export const v2SetupDraftSchema = v2ConfigurationDraftSchema.safeExtend({
@@ -56,7 +76,22 @@ export const v2SetupDraftSchema = v2ConfigurationDraftSchema.safeExtend({
   })).min(1, 'Agregá al menos una categoría.'),
 })
 
-const fieldOrder = ['categories', 'startDate', 'endDate', 'opensAt', 'closesAt', 'tournamentOpensAt', 'tournamentClosesAt', 'automaticWeekdays', 'duration']
+function isDayHoursShape(value: unknown): value is TournamentDayHours {
+  if (typeof value !== 'object' || value === null) return false
+  const entry = value as Record<string, unknown>
+  if (typeof entry.date !== 'string' || !isV2Date(entry.date)) return false
+  if (entry.kind === 'closed') return true
+  return entry.kind === 'custom' && typeof entry.startsAt === 'string' && typeof entry.endsAt === 'string' && validV2Hours(entry.startsAt, entry.endsAt)
+}
+const displayDate = (date: string) => date.split('-').reverse().join('/')
+const dayName = (date: string) => weekdayNames[(v2AutomaticWeekday(date) ?? 1) - 1]
+/** "lunes, martes y viernes": the selected Tournament days in calendar order. */
+function listWeekdays(days: number[]): string {
+  const names = [...days].sort((a, b) => a - b).map(day => weekdayNames[day - 1])
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names.at(-1)}` : names[0]
+}
+
+const fieldOrder = ['categories', 'startDate', 'endDate', 'opensAt', 'closesAt', 'tournamentOpensAt', 'tournamentClosesAt', 'automaticWeekdays', 'tournamentDayHours', 'duration']
 
 function draftIssues<T>(schema: z.ZodType<T>, draft: T): V2DraftIssue[] {
   const result = schema.safeParse(draft)

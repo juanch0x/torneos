@@ -15,6 +15,7 @@ const baselineConfig = {
   tournamentClosesAt: '16:00',
   duration: '30',
   automaticWeekdays: [1, 2, 3, 4, 5],
+  tournamentDayHours: [],
 }
 
 function unlockedSample() {
