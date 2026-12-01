@@ -16,6 +16,7 @@ import { V2SessionStatus } from '../read-v2/V2SourceControls'
 import { V2NavigationGuard } from '../read-v2/V2NavigationGuard'
 import { planningIssueText } from '../read-v2/planningIssueText'
 import { CategoriesEditor } from './CategoriesEditor'
+import { TournamentDayHoursField } from './TournamentDayHoursField'
 import { TournamentBreadcrumb } from '../TournamentBreadcrumb'
 import { TournamentRequired } from '../read-v2/TournamentRequired'
 import { groupPairCounts, isConfigurationDraftDirty, isSetupDraftDirty, setupPageMode } from './configurationPageModel'
@@ -93,6 +94,7 @@ function ConfigurationForm({ tournamentId, working }: { tournamentId: string; wo
   const pairCounts = groupPairCounts(working)
   const legacy = hasLegacyPlanningData(working)
   const visibleErrors = submitted ? issues : issues.filter(issue => blurred.has(issue.path))
+  const dayHoursErrors = submitted || blurred.has('tournamentDayHours') ? [...new Set(issues.filter(issue => issue.path.startsWith('tournamentDayHours')).map(issue => issue.message))] : []
   const errorFor = (path: string) => visibleErrors.find(issue => issue.path === path)?.message
   // Issues without a rendered input (e.g. a blank legacy group name) go to the alert instead.
   const orphanErrors = submitted ? issues.filter(issue => !hasFieldInput(issue.path)).map(issue => issue.message) : []
@@ -162,7 +164,11 @@ function ConfigurationForm({ tournamentId, working }: { tournamentId: string; wo
         <V2HourWindowsFields draft={draft} disabled={disabled} errors={errorFor} onBlur={blur}
           legacy={legacy && working.fixtureSettings?.automaticWindow === undefined}
           legacyWeekdays={legacy && working.fixtureSettings?.automaticWeekdays === undefined}
-          onWeekdaysChange={value => { change('automaticWeekdays', value); blur('automaticWeekdays') }} onChange={change} />
+          onWeekdaysChange={value => { change('automaticWeekdays', value); blur('automaticWeekdays') }} onChange={change}>
+          <TournamentDayHoursField value={draft.tournamentDayHours} disabled={disabled} errors={dayHoursErrors}
+            defaultHours={{ startsAt: draft.tournamentOpensAt, endsAt: draft.tournamentClosesAt }} period={{ startDate: draft.startDate, endDate: draft.endDate }}
+            onChange={value => change('tournamentDayHours', value)} onBlur={() => blur('tournamentDayHours')} />
+        </V2HourWindowsFields>
       </Stack>
       <Stack gap="sm">
         <Title order={2} size="h3">Duración de cada partido</Title>

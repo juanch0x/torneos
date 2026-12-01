@@ -4,6 +4,14 @@ import { getV2SetupDraft } from '../../domain/v2Setup'
 import { groupPairCounts, isConfigurationDraftDirty, isSetupDraftDirty, setupPageMode } from './configurationPageModel'
 
 describe('isConfigurationDraftDirty', () => {
+  it('detects added, changed and removed tournament day hours', () => {
+    const initial = getV2SetupDraft(sample())
+    const draft = structuredClone(initial)
+    draft.tournamentDayHours = [{ date: '2026-10-05', kind: 'closed' }]
+    expect(isConfigurationDraftDirty(initial, draft)).toBe(true)
+    draft.tournamentDayHours = []
+    expect(isConfigurationDraftDirty(initial, draft)).toBe(false)
+  })
   it('ignores category and group changes while detecting baseline changes', () => {
     const initial = getV2SetupDraft(sample())
     const draft = structuredClone(initial)
