@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { sample } from './fixtures/v2Tournament'
 import { applyV2Configuration, getV2ConfigurationDraft, hasCompleteV2Configuration, v2ConfigurationIssues } from '../v2Configuration'
-const valid = { startDate: '2026-10-05', endDate: '2026-10-06', opensAt: '09:00', closesAt: '16:00', tournamentOpensAt: '09:00', tournamentClosesAt: '16:00', duration: '30', automaticWeekdays: [1,2,3,4,5] }
+const valid = { startDate: '2026-10-05', endDate: '2026-10-06', opensAt: '09:00', closesAt: '16:00', tournamentOpensAt: '09:00', tournamentClosesAt: '16:00', duration: '30', automaticWeekdays: [1,2,3,4,5], tournamentDayHours: [] }
 describe('V2 mandatory configuration', () => {
   it('requires explicit complete strict dates/hours/duration without demo defaults', () => {
     const missing = { ...sample(), calendar: undefined, fixtureSettings: undefined }
-    expect(getV2ConfigurationDraft(missing)).toEqual({ startDate: '', endDate: '', opensAt: '', closesAt: '', tournamentOpensAt: '', tournamentClosesAt: '', duration: '', automaticWeekdays: [1,2,3,4,5] })
+    expect(getV2ConfigurationDraft(missing)).toEqual({ startDate: '', endDate: '', opensAt: '', closesAt: '', tournamentOpensAt: '', tournamentClosesAt: '', duration: '', automaticWeekdays: [1,2,3,4,5], tournamentDayHours: [] })
     expect(hasCompleteV2Configuration(missing)).toBe(false)
     expect(hasCompleteV2Configuration(sample())).toBe(true)
     expect(applyV2Configuration(sample(), { ...valid, closesAt: '24:00' }).ok).toBe(true)

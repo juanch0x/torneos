@@ -1,5 +1,5 @@
 import { HourEntryInput } from './HourEntryInput'
-import { useEffect } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { useStore } from 'zustand'
 import { Link } from '@tanstack/react-router'
 import { ActionIcon, Badge, Chip, Fieldset, Group, Input, SimpleGrid, Stack, Text, Title, Tooltip } from '@mantine/core'
@@ -54,10 +54,12 @@ export function V2ConfigurationHeader({ tournamentId }: { tournamentId: string }
 
 
 type V2HourKey = 'opensAt' | 'closesAt' | 'tournamentOpensAt' | 'tournamentClosesAt'
-export function V2HourWindowsFields({ draft, disabled, legacy, legacyWeekdays, onWeekdaysChange, onChange, errors, onBlur }: {
+export function V2HourWindowsFields({ draft, disabled, legacy, legacyWeekdays, onWeekdaysChange, onChange, errors, onBlur, children }: {
   draft: V2ConfigurationDraft; disabled: boolean; legacy: boolean; legacyWeekdays?: boolean; onWeekdaysChange: (value: number[]) => void;
   onChange: (key: V2HourKey, value: string) => void
   errors?: (key: V2HourKey | 'automaticWeekdays') => string | undefined; onBlur?: (key: V2HourKey) => void
+  /** Extra controls rendered inside the tournament hours section (date-specific hours). */
+  children?: ReactNode
 }) {
   return <Stack gap="md">
     <Fieldset legend="Disponibilidad de la cancha"><SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -73,6 +75,7 @@ export function V2HourWindowsFields({ draft, disabled, legacy, legacyWeekdays, o
       <V2AutomaticWeekdaysField value={draft.automaticWeekdays} disabled={disabled} error={errors?.('automaticWeekdays')} onChange={onWeekdaysChange} />
       {legacyWeekdays && <Text size="xs" c="dimmed">Sin días guardados se usan lunes a viernes. Los partidos existentes en fin de semana se conservan; podés incluir sábado y domingo para nuevas generaciones.</Text>}
       {legacy && <Text size="xs" c="dimmed">Torneo importado sin un horario de generación separado: por compatibilidad se usa la disponibilidad de la cancha. Confirmá o ajustá estos horarios al guardar.</Text>}
+      {children}
     </Stack></Fieldset>
   </Stack>
 }

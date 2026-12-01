@@ -4,7 +4,7 @@ import { getV2AutomaticDay, getV2AutomaticWindow } from '../v2AutomaticHours'
 import { applyV2Configuration, getV2ConfigurationDraft, hasCompleteV2Configuration, v2ConfigurationIssues } from '../v2Configuration'
 import { getV2RestrictionConfig } from '../v2Restrictions'
 import { generateV2Calendar } from '../v2Generation'
-const draft = { startDate: '2026-10-05', endDate: '2026-10-06', opensAt: '15:00', closesAt: '22:00', tournamentOpensAt: '18:00', tournamentClosesAt: '22:00', duration: '30', automaticWeekdays: [1,2,3,4,5] }
+const draft = { startDate: '2026-10-05', endDate: '2026-10-06', opensAt: '15:00', closesAt: '22:00', tournamentOpensAt: '18:00', tournamentClosesAt: '22:00', duration: '30', automaticWeekdays: [1,2,3,4,5], tournamentDayHours: [] }
 function source() {
   const t = sample(); t.calendar!.defaultWindow = { startsAt: '15:00', endsAt: '22:00' }; t.slots = []; t.categories[0].matches = []
   t.fixtureSettings = { matchDurationMinutes: 30, automaticWindow: { startsAt: '18:00', endsAt: '22:00' } }; return t

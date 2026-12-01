@@ -10,8 +10,11 @@ export function getV2AutomaticWindow(source: Tournament): DailyTimeWindow | null
 export function getV2AutomaticDay(source: Tournament, day: string): DailyTimeWindow | null {
   const weekday = v2AutomaticWeekday(day); const days = getV2AutomaticWeekdays(source)
   if (weekday === null || !days?.includes(weekday)) return null
-  const automatic = getV2AutomaticWindow(source); const court = v2CourtDay(source.calendar, day)
-  if (!automatic || !court) return null
+  const general = getV2AutomaticWindow(source); const court = v2CourtDay(source.calendar, day)
+  if (!general || !court) return null
+  const dayHours = source.fixtureSettings?.tournamentDayHours?.find(entry => entry.date === day)
+  if (dayHours?.kind === 'closed') return null
+  const automatic = dayHours ?? general
   const startsAt = automatic.startsAt > court.startsAt ? automatic.startsAt : court.startsAt
   const endsAt = automatic.endsAt < court.endsAt ? automatic.endsAt : court.endsAt
   return startsAt < endsAt ? { startsAt, endsAt } : null
