@@ -42,6 +42,8 @@ Multi-context repo (presence of `GLOSSARY-MAP.md` at the root):
 
 When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `GLOSSARY.md`. Don't drift to synonyms the glossary explicitly avoids.
 
+This glossary is bilingual: each term is `Español | English`. Use the Spanish term when talking with the user or writing UI copy, and the English term in code, commits, PRs, issues and ADRs. They name the same concept; neither is a synonym to avoid.
+
 If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
 
 ## Flag ADR conflicts
