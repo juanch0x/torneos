@@ -20,31 +20,10 @@ import {
   renameCategory,
 } from './categoriesDraft'
 
-// Inline SVG icons (project does not depend on @tabler/icons-react)
-function IconTrash({ size = 18 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <polyline points="3 6 5 6 21 6" />
-      <path d="M19 6l-1 14H6L5 6" />
-      <path d="M10 11v6" />
-      <path d="M14 11v6" />
-      <path d="M9 6V4h6v2" />
-    </svg>
-  )
-}
-function IconPlus({ size = 16 }: { size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <line x1="12" y1="5" x2="12" y2="19" />
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-  )
-}
-
 // ── resizeGroups helper ───────────────────────────────────────────────────────
 
 import type { V2SetupGroupDraft } from '../../domain/v2Setup'
-import { ErrorIcon } from '../icons'
+import { ErrorIcon, INPUT_LABEL_OFFSET, PlusIcon, TrashIcon } from '../icons'
 
 /**
  * Returns a new groups array resized to `count` (clamped 1..5).
@@ -162,8 +141,6 @@ function ReduceGroupsModal({ opened, affectedPairs, onCancel, onConfirm }: Reduc
   )
 }
 
-// Height of an md input label (font-size-md × line-height), used to align the row's icon.
-const LABEL_OFFSET = 'calc(var(--mantine-font-size-md) * var(--mantine-line-height))'
 
 // ── Single category row ───────────────────────────────────────────────────────
 
@@ -250,12 +227,12 @@ function CategoryRow({
           size="input-md"
           // Offset by the md input label height so the icon sits level with the input boxes,
           // whether or not a validation error renders below them.
-          mt={LABEL_OFFSET}
+          mt={INPUT_LABEL_OFFSET}
           aria-label="Eliminar categoría"
           disabled={disabled}
           onClick={onRemove}
         >
-          <IconTrash size={18} />
+          <TrashIcon size={18} />
         </ActionIcon>
       </Group>
 
@@ -336,7 +313,7 @@ export function CategoriesEditor({
             disabled={disabled}
             onClick={() => onChange([...value, newCategoryDraft()])}
           >
-            <IconPlus size={18} />
+            <PlusIcon size={18} />
           </ActionIcon>
         </Tooltip>
       </Group>
