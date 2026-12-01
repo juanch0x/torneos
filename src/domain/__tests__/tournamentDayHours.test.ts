@@ -86,6 +86,20 @@ describe('tournament day hours in the configuration', () => {
     expect(rejected([{ date: '2026-10-05', kind: 'closed' }], { automaticWeekdays: [2] })).toHaveLength(1)
   })
 
+  it('explains which condition each blocked entry breaks', () => {
+    // 2026-10-10 is a Saturday.
+    const messages = (entries: TournamentDayHours[], changes: Partial<typeof draft> = {}) => rejected(entries, changes).map(issue => issue.message)
+    expect(messages([{ date: '2026-10-10', kind: 'closed' }], { endDate: '2026-10-10' })).toEqual([
+      'Horario del torneo por día sábado 10/10/2026: el sábado no es un día del torneo (se juega lunes, martes, miércoles, jueves y viernes). Quitalo o agregá el sábado.',
+    ])
+    expect(messages([{ date: '2026-10-05', kind: 'custom', startsAt: '14:00', endsAt: '19:00' }])).toEqual([
+      'Horario del torneo por día lunes 05/10/2026: 14:00–19:00 queda fuera de la disponibilidad de la cancha (15:00–23:00).',
+    ])
+    expect(messages([{ date: '2026-10-07', kind: 'closed' }])).toEqual([
+      'Horario del torneo por día miércoles 07/10/2026: queda fuera del período del torneo (05/10/2026–06/10/2026). Quitalo o ampliá el período.',
+    ])
+  })
+
   it('blocks saving two entries for the same date', () => {
     expect(rejected([{ date: '2026-10-05', kind: 'closed' }, { date: '2026-10-05', kind: 'custom', startsAt: '18:00', endsAt: '19:00' }])).toHaveLength(1)
   })
